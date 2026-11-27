@@ -1,0 +1,27 @@
+# ---- 运行时数据：含本机绝对路径（录像目录、最近使用），不要提交 ----
+data/
+
+# ---- ffmpeg 体积 100MB+，超过 GitHub 单文件 100MB 限制，需自行下载放到 tools/ ----
+tools/ffmpeg.exe
+tools/ffmpeg
+tools/ffprobe.exe
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+
+# ---- 日志 / 临时文件 ----
+*.log
+*.err
+_srv.log
+_srv.err
+*.tmp
+
+# ---- 系统/编辑器 ----
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

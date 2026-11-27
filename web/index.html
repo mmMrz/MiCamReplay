@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>米家回看</title>
+<link rel="stylesheet" href="/css/style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f1418'/%3E%3Ccircle cx='16' cy='16' r='7' fill='none' stroke='%2343d6b3' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='16' r='2.5' fill='%2343d6b3'/%3E%3C/svg%3E">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark"></span>
+    <div class="brand-text">
+      <h1>米家回看</h1>
+      <span class="brand-sub">本地录像浏览器</span>
+    </div>
+  </div>
+
+  <button class="path-pill" id="btn-change-root" type="button">
+    <span class="path-label">录像目录</span>
+    <span class="path-value" id="root-path">未选择</span>
+  </button>
+
+  <div class="device-pill" id="device-pill" hidden>
+    <span class="path-label">摄像头</span>
+    <select class="device-select" id="device-select" aria-label="选择摄像头"></select>
+    <span class="device-current" id="device-current" hidden></span>
+  </div>
+
+  <div class="topbar-actions">
+    <span class="mode-badge" id="mode-badge" hidden
+          title="这个浏览器解不了 H.265，录像会被实时转成 H.264 再播放，画面会比时间晚 1~2 秒">实时转码</span>
+    <label class="switch" id="encoder-switch" hidden
+           title="用显卡编码代替 CPU：CPU 占用更低、拖动后出画更快；画质略降，个别驱动下可能花屏">
+      <input type="checkbox" id="encoder-toggle">
+      <span class="switch-track"><span class="switch-knob"></span></span>
+      <span class="switch-label">显卡加速</span>
+    </label>
+    <button class="icon-btn" id="btn-refresh" type="button" title="重新扫描目录">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.5 6.6M20 5v6h-6"/></svg>
+    </button>
+  </div>
+</header>
+
+<main class="layout">
+  <aside class="sidebar">
+    <div class="panel-head">
+      <span>录像时间</span>
+      <span class="panel-count" id="date-count"></span>
+    </div>
+    <div class="date-list" id="date-list"></div>
+  </aside>
+
+  <section class="content" id="content">
+
+    <div class="empty-state" id="empty-state" hidden>
+      <div class="empty-card">
+        <div class="empty-badge">开始使用</div>
+        <h2>先告诉我在哪找录像</h2>
+        <p>选择 NAS 上的 <code>xiaomi_camera_videos</code> 文件夹，程序会自动识别里面的摄像头。</p>
+        <button class="primary-btn" id="btn-pick-root" type="button">选择录像目录</button>
+        <p class="empty-hint">路径形如 <code>\\NAS\xiaomi_camera_videos</code> 或 <code>Z:\xiaomi_camera_videos</code></p>
+      </div>
+    </div>
+
+    <div class="workspace" id="workspace" hidden>
+
+      <section class="day-nav">
+        <button class="nav-btn" id="btn-prev-day" type="button" title="前一天">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+        </button>
+        <div class="day-current">
+          <span class="day-label" id="day-label">--</span>
+          <span class="day-weekday" id="day-weekday"></span>
+        </div>
+        <button class="nav-btn" id="btn-next-day" type="button" title="后一天">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+        </button>
+        <span class="day-meta" id="day-meta"></span>
+      </section>
+
+      <section class="hour-strip" id="hour-strip" aria-label="小时选择"></section>
+
+      <section class="stage" id="stage">
+        <video id="video" playsinline preload="metadata"></video>
+
+        <div class="stage-empty" id="stage-empty">
+          <div class="stage-empty-inner">
+            <div class="play-badge" id="stage-play-badge">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z"/></svg>
+            </div>
+            <p id="stage-empty-text">选一个小时开始回看</p>
+          </div>
+        </div>
+
+        <div class="stage-loading" id="stage-loading" hidden>
+          <div class="inner">
+            <span class="spinner" aria-hidden="true"></span>
+            <span id="stage-loading-text">正在读取录像…</span>
+          </div>
+        </div>
+
+        <div class="stage-error" id="stage-error" hidden>
+          <span id="stage-error-text"></span>
+          <button class="text-btn" id="btn-retry" type="button">重试</button>
+        </div>
+
+        <div class="controls" id="controls">
+          <button class="ctrl-btn" id="btn-play" type="button" title="播放 / 暂停（空格）">
+            <svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z"/></svg>
+            <svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>
+          </button>
+
+          <div class="ctrl-time">
+            <span id="cur-clock">--:--:--</span>
+            <span class="ctrl-dim" id="cur-relative">--:--</span>
+          </div>
+          <div class="ctrl-spacer"></div>
+
+          <div class="live-dot" id="live-dot" hidden><span></span>录制中</div>
+
+          <select class="rate-select" id="rate-select" title="播放速度">
+            <option value="0.5">0.5×</option>
+            <option value="1" selected>1×</option>
+            <option value="1.5">1.5×</option>
+            <option value="2">2×</option>
+            <option value="4">4×</option>
+          </select>
+
+          <button class="ctrl-btn" id="btn-mute" type="button" title="静音">
+            <svg class="icon-vol" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5l-5 4H4z"/><path d="M16 8a5 5 0 0 1 0 8"/></svg>
+          </button>
+
+          <button class="ctrl-btn" id="btn-fullscreen" type="button" title="全屏">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+          </button>
+        </div>
+      </section>
+
+      <section class="timeline-block">
+        <div class="timeline-head">
+          <span class="timeline-title" id="timeline-title">本小时录像轨道</span>
+          <span class="timeline-legend">
+            <i class="dot covered"></i>有录像
+            <i class="dot gap"></i>无录像
+          </span>
+        </div>
+        <div class="track-wrap" id="track-wrap">
+          <canvas id="track"></canvas>
+          <div class="track-tip" id="track-tip" hidden></div>
+        </div>
+      </section>
+
+      <section class="jump-bar">
+        <label class="jump-label" for="jump-input">跳转到</label>
+        <input class="jump-input" id="jump-input" type="text" spellcheck="false"
+               placeholder="2026-09-15 03:12:40 或 03:12:40" autocomplete="off">
+        <button class="secondary-btn" id="btn-jump" type="button">跳转</button>
+        <span class="kbd-hint">空格 播放/暂停 · ←→ 10秒 · Shift+←→ 60秒</span>
+      </section>
+
+    </div>
+  </section>
+</main>
+
+<div class="modal" id="browser-modal" hidden>
+  <div class="modal-backdrop" data-close="1"></div>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="browser-title">
+    <header class="modal-head">
+      <div class="modal-head-text">
+        <span class="modal-eyebrow">录像来源</span>
+        <h2 id="browser-title">选择小米录像目录</h2>
+      </div>
+      <button class="icon-btn" id="browser-close" type="button" aria-label="关闭">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </header>
+
+    <div class="browser-body">
+      <aside class="browser-side">
+        <h3>快速位置</h3>
+        <div class="browser-side-list" id="browser-roots"></div>
+        <h3 id="browser-recent-head">最近使用</h3>
+        <div class="browser-side-list" id="browser-recents"></div>
+      </aside>
+
+      <section class="browser-main">
+        <div class="browser-path-row">
+          <input class="jump-input" id="browser-input" type="text" spellcheck="false"
+                 placeholder="输入本机或 NAS 文件夹路径，回车进入">
+          <button class="secondary-btn" id="browser-go" type="button">前往</button>
+        </div>
+
+        <div class="browser-path">
+          <button class="text-btn" id="browser-up" type="button">上一级</button>
+          <span class="breadcrumb" id="browser-path">我的电脑</span>
+        </div>
+
+        <div class="browser-hint" id="browser-flag" hidden></div>
+
+        <div class="browser-list" id="browser-list"></div>
+      </section>
+    </div>
+
+    <footer class="modal-foot">
+      <span class="modal-note" id="browser-note">选中 xiaomi_camera_videos 文件夹，或直接选摄像头 MAC 目录</span>
+      <div class="modal-actions">
+        <button class="secondary-btn" id="browser-cancel" type="button">取消</button>
+        <button class="primary-btn" id="browser-confirm" type="button">使用此目录</button>
+      </div>
+    </footer>
+  </div>
+</div>
+
+<div class="toast-stack" id="toast-stack"></div>
+
+<script type="module" src="/js/main.js"></script>
+</body>
+</html>
