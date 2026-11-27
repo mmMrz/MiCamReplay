@@ -26,13 +26,12 @@ const BAR_H = 34;
 export class Timeline {
   /**
    * @param {{ canvas: HTMLCanvasElement, tip: HTMLElement,
-   *           onSeek: (epoch:number)=>void, onHover?: (epoch:number|null)=>void }} options
+   *           onSeek: (epoch:number)=>void }} options
    */
   constructor(options) {
     this.canvas = options.canvas;
     this.tip = options.tip;
     this.onSeek = options.onSeek || (() => {});
-    this.onHover = options.onHover || (() => {});
 
     this.ctx = this.canvas.getContext("2d");
     this.start = 0;
@@ -109,7 +108,7 @@ export class Timeline {
     ctx.clearRect(0, 0, cssWidth, cssHeight);
 
     // 轨道底
-    roundRect(ctx, PAD_X, BAR_Y, cssWidth - PAD_X * 2, BAR_H, 7);
+    roundRectPath(ctx, PAD_X, BAR_Y, cssWidth - PAD_X * 2, BAR_H, 7);
     ctx.fillStyle = COLORS.trackBg;
     ctx.fill();
 
@@ -135,7 +134,7 @@ export class Timeline {
       if (x2 - x1 < 0.5) continue;
       const w = Math.max(x2 - x1, 1);
 
-      roundRect(ctx, x1, BAR_Y, w, BAR_H, 5);
+      roundRectPath(ctx, x1, BAR_Y, w, BAR_H, 5);
       const gradient = ctx.createLinearGradient(0, BAR_Y, 0, BAR_Y + BAR_H);
       gradient.addColorStop(0, COLORS.coveredTop);
       gradient.addColorStop(1, COLORS.covered);
@@ -146,7 +145,7 @@ export class Timeline {
     // 边框
     ctx.strokeStyle = COLORS.border;
     ctx.lineWidth = 1;
-    roundRect(ctx, PAD_X + 0.5, BAR_Y + 0.5, cssWidth - PAD_X * 2 - 1, BAR_H - 1, 7);
+    roundRectPath(ctx, PAD_X + 0.5, BAR_Y + 0.5, cssWidth - PAD_X * 2 - 1, BAR_H - 1, 7);
     ctx.stroke();
 
     // 刻度
@@ -312,7 +311,7 @@ export class Timeline {
 }
 
 /** 把相邻片段合并成连续区间；间隔小于 70 秒视为连续录像。 */
-export function buildSegments(clips) {
+function buildSegments(clips) {
   const segments = [];
   for (const clip of clips) {
     const start = Number(clip.epoch);
@@ -343,8 +342,4 @@ function roundRectPath(ctx, x, y, width, height, radius) {
   ctx.lineTo(x, y + r);
   ctx.quadraticCurveTo(x, y, x + r, y);
   ctx.closePath();
-}
-
-function roundRect(ctx, x, y, width, height, radius) {
-  roundRectPath(ctx, x, y, width, height, radius);
 }

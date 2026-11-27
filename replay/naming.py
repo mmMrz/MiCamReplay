@@ -29,9 +29,6 @@ CST = timezone(timedelta(hours=8))
 # 每个片段的标称时长（实测为 60 秒整）。
 DEFAULT_CLIP_SECONDS = 60
 
-# 一段录像在某小时内理论上的片段数量上限（含容差，用于异常检测）。
-MAX_CLIPS_PER_HOUR = 90
-
 _CLIP_RE = re.compile(r"^(\d{1,3})M(\d{1,2})S_(\d{10})\.mp4$", re.IGNORECASE)
 _HOUR_DIR_RE = re.compile(r"^(\d{10})$")
 _MAC_RE = re.compile(r"^[0-9A-Fa-f]{12}$")
@@ -46,24 +43,6 @@ class ClipInfo:
     offset_seconds: int # 文件名前缀表达的、相对本小时起点的秒偏移
     minutes_part: int   # 文件名前缀的分钟部分（原样保留，便于排查）
     seconds_part: int   # 文件名前缀的秒部分
-
-    @property
-    def start_local(self) -> datetime:
-        return epoch_to_local(self.epoch)
-
-    @property
-    def end_epoch(self) -> int:
-        return self.epoch + DEFAULT_CLIP_SECONDS
-
-    @property
-    def date_key(self) -> str:
-        """所属日期，格式 YYYYMMDD。"""
-        return self.start_local.strftime("%Y%m%d")
-
-    @property
-    def hour_key(self) -> str:
-        """所属小时目录名，格式 YYYYMMDDHH。"""
-        return self.start_local.strftime("%Y%m%d%H")
 
 
 def parse_clip_filename(file_name: str) -> ClipInfo | None:
@@ -94,11 +73,6 @@ def parse_clip_filename(file_name: str) -> ClipInfo | None:
     )
 
 
-def is_clip_filename(file_name: str) -> bool:
-    """仅判断是否为合法片段文件名。"""
-    return parse_clip_filename(file_name) is not None
-
-
 def parse_hour_dir(dir_name: str) -> datetime | None:
     """解析小时目录名 YYYYMMDDHH，返回北京时间 datetime；非法返回 None。"""
     if not _HOUR_DIR_RE.match(dir_name):
@@ -119,27 +93,6 @@ def hour_dir_to_epoch(dir_name: str) -> int | None:
     """小时目录名 -> 该小时起始的 EPOCH 秒。"""
     dt = parse_hour_dir(dir_name)
     return None if dt is None else int(dt.timestamp())
-
-
-def epoch_to_local(epoch: int) -> datetime:
-    """EPOCH 秒 -> 北京时间 datetime。"""
-    return datetime.fromtimestamp(epoch, tz=CST)
-
-
-def local_to_epoch(dt: datetime) -> int:
-    """北京时间 datetime（或朴素 datetime，按 UTC+8 解释）-> EPOCH 秒。"""
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=CST)
-    return int(dt.astimezone(CST).timestamp())
-
-
-def format_hour_label(dir_name: str) -> str:
-    """小时目录名转展示用标签，如 "2026-09-15 00:00 ~ 01:00"。"""
-    dt = parse_hour_dir(dir_name)
-    if dt is None:
-        return dir_name
-    end = dt + timedelta(hours=1)
-    return f"{dt.strftime('%Y-%m-%d %H:00')} ~ {end.strftime('%H:%M')}"
 
 
 def is_mac_name(name: str) -> bool:

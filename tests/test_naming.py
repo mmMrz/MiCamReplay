@@ -14,7 +14,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from replay.naming import (  # noqa: E402
     CST,
-    format_hour_label,
     format_mac,
     hour_dir_to_epoch,
     is_mac_name,
@@ -71,9 +70,6 @@ class HourDirTests(unittest.TestCase):
     def test_reject(self):
         for name in ("20260915", "20260915000", "2026131525", "2026131500", "abcd"):
             self.assertIsNone(parse_hour_dir(name), name)
-
-    def test_label(self):
-        self.assertEqual(format_hour_label("2026091523"), "2026-09-15 23:00 ~ 00:00")
 
 
 class MacTests(unittest.TestCase):

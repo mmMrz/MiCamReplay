@@ -36,8 +36,6 @@ export class Player {
     this.loaded = false;
     this.loadToken = 0;
     this._pending = null;
-    this._bound = false;
-    this._handlers = {};
     this._atEnd = false;
     this._baseOffset = 0;
     this.rate = 1;
@@ -68,19 +66,6 @@ export class Player {
 
     for (const [name, handler] of Object.entries(this._handlers)) {
       video.addEventListener(name, handler);
-    }
-    this._bound = true;
-  }
-
-  destroy() {
-    if (!this._bound) return;
-    for (const [name, handler] of Object.entries(this._handlers)) {
-      this.video.removeEventListener(name, handler);
-    }
-    this._bound = false;
-    if (this._pending) {
-      this._pending.reject(new Error("播放器已销毁"));
-      this._pending = null;
     }
   }
 

@@ -33,12 +33,6 @@ export function formatClock(epoch) {
   return `${pad2(p.hh)}:${pad2(p.mi)}:${pad2(p.ss)}`;
 }
 
-/** "2026-09-15 00:12:38" */
-export function formatFull(epoch) {
-  const p = partsOf(epoch);
-  return `${p.y}-${pad2(p.m)}-${pad2(p.d)} ${pad2(p.hh)}:${pad2(p.mi)}:${pad2(p.ss)}`;
-}
-
 /** "20260915" */
 export function dayKeyOf(epoch) {
   const p = partsOf(epoch);
@@ -77,14 +71,6 @@ export function formatOffset(seconds) {
   const mm = Math.floor(total / 60);
   const ss = total % 60;
   return `${pad2(mm)}:${pad2(ss)}`;
-}
-
-/** 文件大小 "12.1 MB" */
-export function formatSize(bytes) {
-  if (!bytes || bytes <= 0) return "-";
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 /** 累计体积，给时间轴标题用："512.3 兆" / "1.24 GB" */

@@ -15,7 +15,6 @@ from pathlib import Path
 
 from .naming import (
     DEFAULT_CLIP_SECONDS,
-    format_hour_label,
     format_mac,
     hour_dir_to_epoch,
     is_mac_name,
@@ -100,13 +99,6 @@ def list_devices(root_path: Path) -> list[Device]:
     return devices
 
 
-def effective_root(root_path: Path) -> Path:
-    """如果用户直接选了某个 MAC 目录，返回其父目录，便于前端统一展示。"""
-    if is_mac_name(root_path.name) and not list_devices(root_path):
-        return root_path.parent
-    return root_path
-
-
 def ensure_device(root_path: Path, mac: str) -> Device:
     """按 MAC 取出设备；兼容用户把 MAC 目录本身当作根目录的情况。"""
     _check_name("设备", mac, is_mac_name)
@@ -147,27 +139,17 @@ def list_days(device: Device) -> list[dict]:
     """列出设备下所有有录像的日期及其小时，按时间倒序。"""
     by_day: dict[str, list[str]] = {}
     for hour_name, _path in _iter_hour_dirs(device):
-        hour = hour_name[8:10]
-        by_day.setdefault(hour_name[:8], []).append(hour)
+        by_day.setdefault(hour_name[:8], []).append(hour_name[8:10])
 
-    days = [
+    return [
         {"day": day, "hours": sorted(hours)}
         for day, hours in sorted(by_day.items(), reverse=True)
     ]
-    return days
 
 
 def list_clips(device: Device, day: str) -> list[dict]:
-    """列出设备某一天（YYYYMMDD）的全部片段，按时间升序。
-
-    同时返回当天的"覆盖区间"，便于前端直接把片段铺到时间轴上。
-    """
+    """列出设备某一天（YYYYMMDD）的全部片段，按时间升序。"""
     _check_name("日期", day, lambda s: s.isdigit() and len(s) == 8)
-    try:
-        date_prefix = f"{day[0:4]}-{day[4:6]}-{day[6:8]}"
-        day_start = hour_dir_to_epoch(day + "00")
-    except ValueError as exc:
-        raise LibraryError(f"非法日期：{day}") from exc
 
     clips: list[dict] = []
     for hour_offset in range(24):
@@ -200,7 +182,6 @@ def list_clips(device: Device, day: str) -> list[dict]:
                 {
                     "file": entry.name,
                     "epoch": info.epoch,
-                    "offset": info.offset_seconds,
                     "hour": hour_name,
                     "size": size,
                     "duration": DEFAULT_CLIP_SECONDS,
@@ -208,45 +189,29 @@ def list_clips(device: Device, day: str) -> list[dict]:
             )
 
     clips.sort(key=lambda c: c["epoch"])
-
-    # 去掉完全重复的文件（同一片段被重复拷贝的极端情况），保留先出现的。
-    unique: list[dict] = []
-    seen: set[str] = set()
-    for clip in clips:
-        key = f"{clip['hour']}/{clip['file']}"
-        if key in seen:
-            continue
-        seen.add(key)
-        unique.append(clip)
-
-    return unique
+    return clips
 
 
 def build_day_summary(device: Device, day: str, clips: list[dict]) -> dict:
     """给当天的片段集合补充时间轴需要的元信息。"""
-    hours = sorted({c["hour"][8:10] for c in clips})
-    hour_details = []
-    for hour in hours:
-        hour_name = f"{day}{hour}"
-        hour_clips = [c for c in clips if c["hour"] == hour_name]
-        hour_details.append(
-            {
-                "hour": hour,
-                "dir": hour_name,
-                "label": format_hour_label(hour_name),
-                "start": hour_dir_to_epoch(hour_name),
-                "count": len(hour_clips),
-                "firstEpoch": hour_clips[0]["epoch"] if hour_clips else None,
-                "lastEpoch": hour_clips[-1]["epoch"] if hour_clips else None,
-            }
-        )
+    day_start = hour_dir_to_epoch(f"{day}00")
+    by_hour: dict[str, list[dict]] = {}
+    for clip in clips:
+        by_hour.setdefault(clip["hour"][8:10], []).append(clip)
 
     return {
         "day": day,
-        "hours": hour_details,
+        "hours": [
+            {
+                "hour": hour,
+                "count": len(items),
+                "firstEpoch": items[0]["epoch"],
+            }
+            for hour, items in sorted(by_hour.items())
+        ],
         "clips": clips,
-        "startEpoch": hour_dir_to_epoch(f"{day}00"),
-        "endEpoch": hour_dir_to_epoch(f"{day}00") + 86400,
+        "startEpoch": day_start,
+        "endEpoch": day_start + 86400,
     }
 
 
@@ -266,8 +231,7 @@ def resolve_clip_path(device: Device, hour: str, file_name: str) -> Path:
     if not clip_path.is_file():
         raise LibraryError(f"片段不存在：{file_name}")
 
-    hour_resolved = hour_dir.resolve()
-    if clip_path.resolve().parent != hour_resolved:
+    if clip_path.resolve().parent != hour_dir.resolve():
         raise LibraryError("非法片段路径")
 
     return clip_path

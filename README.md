@@ -47,14 +47,24 @@ xiaomi_camera_videos/
 ```
 .
 ├── run.bat              双击启动（Windows）
-├── server.py            HTTP 服务入口：静态页 + API + 媒体输出
+├── server.py             HTTP 服务入口：路由分发 + 静态页 + API + 媒体输出
 ├── replay/
 │   ├── naming.py        文件名 / 小时目录 / MAC 解析（纯函数，有测试）
 │   ├── library.py       设备、日期、当天片段索引（带路径穿越防护）
+│   ├── browse.py        目录选择面板数据：快速位置 / 最近使用 / 子目录分类
 │   ├── http_range.py    RFC 7233 单范围 Range 响应
 │   ├── transcode.py     H.265 → H.264 实时转码（ffmpeg 管道，边转边发）
 │   └── config.py        配置读写（原子写）
 ├── web/                 前端：index.html + css + js（原生 ES Module）
+│   └── js/
+│       ├── main.js       界面编排：数据流、播放、快捷键
+│       ├── calendar.js   左栏月历（渲染 + 选择态）
+│       ├── timeline.js   片段轨道（canvas 绘制 + 点击/拖动定位）
+│       ├── player.js     播放器封装（切源衔接、转码流定位）
+│       ├── folder-browser.js  目录选择弹窗
+│       ├── format.js     时间 / 体积格式化
+│       ├── api.js        HTTP 调用
+│       └── toast.js      轻提示
 ├── tests/               单元测试（unittest）
 └── data/config.json     运行时生成：记住的目录、编码器等
 ```

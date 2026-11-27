@@ -1,6 +1,6 @@
 """目录索引集成测试。
 
-直接使用项目根目录下的真实素材 78DF72155FC9；素材不存在时跳过。
+优先使用项目根目录下的真实素材（78DF72155FC9）；素材不存在时跳过。
 """
 
 from __future__ import annotations
@@ -14,7 +14,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from replay import library  # noqa: E402
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-SAMPLE_ROOT = PROJECT_ROOT
+# 素材可能直接放在项目根，也可能放在 xiaomi_camera_videos 子目录下
+SAMPLE_ROOT = (
+    PROJECT_ROOT / "xiaomi_camera_videos"
+    if (PROJECT_ROOT / "xiaomi_camera_videos").is_dir()
+    else PROJECT_ROOT
+)
 SAMPLE_MAC = "78DF72155FC9"
 
 

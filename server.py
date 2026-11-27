@@ -19,19 +19,16 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
 import socket
-import string
 import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
-from replay import config, library, transcode
+from replay import browse, config, library, transcode
 from replay.http_range import send_file_with_range
-from replay.naming import is_mac_name, parse_hour_dir
 
 APP_DIR = Path(__file__).resolve().parent
 WEB_DIR = APP_DIR / "web"
@@ -172,19 +169,14 @@ class Handler(BaseHTTPRequestHandler):
     def _api_get_config(self, query: dict) -> None:
         cfg = config.load_config()
         root = cfg.get("root", "")
-        payload = {
-            "root": root,
-            "exists": bool(root) and Path(root).is_dir(),
-            "encoder": cfg.get("encoder", transcode.ENCODER_SOFTWARE),
-        }
-        if payload["exists"]:
-            try:
-                devices = library.list_devices(library.ensure_root(root))
-                payload["deviceCount"] = len(devices)
-            except library.LibraryError:
-                payload["exists"] = False
-                payload["deviceCount"] = 0
-        self._send_json(200, payload)
+        self._send_json(
+            200,
+            {
+                "root": root,
+                "exists": bool(root) and Path(root).is_dir(),
+                "encoder": cfg.get("encoder", transcode.ENCODER_SOFTWARE),
+            },
+        )
 
     def _api_save_config(self) -> None:
         payload = self._read_json_body()
@@ -223,7 +215,6 @@ class Handler(BaseHTTPRequestHandler):
             200,
             {
                 "root": str(root),
-                "displayRoot": str(root),
                 "devices": [
                     {"mac": device.mac, "name": device.display_name}
                     for device in devices
@@ -297,133 +288,8 @@ class Handler(BaseHTTPRequestHandler):
     # ------------------------------------------------------------ 目录浏览
 
     def _api_browse(self, query: dict) -> None:
-        """目录浏览：返回左侧"快速位置/最近使用" + 当前目录的子文件夹。"""
-        roots = self._list_roots()
-        recent = self._list_recent()
-
-        raw_path = self._query(query, "path")
-        if not raw_path:
-            self._send_json(
-                200,
-                {
-                    "path": "",
-                    "parent": None,
-                    "isRootCandidate": False,
-                    "isDevice": False,
-                    "hasLibrary": False,
-                    "entries": [],
-                    "drives": [item["path"] for item in roots if item["kind"] == "drive"],
-                    "roots": roots,
-                    "recent": recent,
-                },
-            )
-            return
-
-        target = Path(raw_path)
-        if not target.is_dir():
-            raise library.LibraryError(f"目录不存在或无法访问：{raw_path}")
-
-        resolved = target.resolve()
-        entries = self._list_sub_dirs(resolved)
-
-        parent = None if resolved.parent == resolved else str(resolved.parent)
-        self._send_json(
-            200,
-            {
-                "path": str(resolved),
-                "parent": parent,
-                "isRootCandidate": any(item["kind"] == "device" for item in entries),
-                "isDevice": self._looks_like_device(resolved),
-                "hasLibrary": any(item["kind"] == "library" for item in entries),
-                "entries": entries,
-                "drives": [],
-                "roots": roots,
-                "recent": recent,
-            },
-        )
-
-    @staticmethod
-    def _list_roots() -> list[dict]:
-        """快速位置：用户目录 + 所有真实存在的盘符。"""
-        roots: list[dict] = []
-        try:
-            home = str(Path.home())
-            if Path(home).is_dir():
-                roots.append({"name": "用户目录", "path": home, "kind": "home"})
-        except (OSError, RuntimeError):
-            pass
-
-        for letter in string.ascii_uppercase:
-            candidate = f"{letter}:\\"
-            try:
-                if Path(candidate).is_dir():
-                    roots.append(
-                        {"name": f"{letter}: 盘", "path": candidate, "kind": "drive"}
-                    )
-            except OSError:
-                continue
-        return roots
-
-    @staticmethod
-    def _list_recent(limit: int = 6) -> list[str]:
-        """最近用过的录像目录；已经不存在的直接过滤掉。"""
-        items: list[str] = []
-        for item in config.load_config().get("recentRoots", []):
-            try:
-                if Path(item).is_dir():
-                    items.append(item)
-            except OSError:
-                continue
-            if len(items) >= limit:
-                break
-        return items
-
-    @staticmethod
-    def _list_sub_dirs(path: Path, limit: int = 400) -> list[dict]:
-        entries: list[dict] = []
-        try:
-            with os.scandir(path) as iterator:
-                for entry in iterator:
-                    try:
-                        if not entry.is_dir():
-                            continue
-                    except OSError:
-                        continue
-                    if entry.name.lower() == "xiaomi_camera_videos":
-                        kind = "library"
-                    elif is_mac_name(entry.name):
-                        kind = "device"
-                    else:
-                        kind = "dir"
-                    entries.append(
-                        {
-                            "name": entry.name,
-                            "path": str(path / entry.name),
-                            "kind": kind,
-                            "isDevice": kind == "device",
-                        }
-                    )
-        except OSError as exc:
-            raise library.LibraryError(f"目录无法读取：{path}") from exc
-
-        # 录像库/摄像头目录排前面，其余按名字排，和参考版一致
-        priority = {"library": 0, "device": 1, "dir": 2}
-        entries.sort(key=lambda item: (priority[item["kind"]], item["name"].lower()))
-        return entries[:limit]
-
-    @staticmethod
-    def _looks_like_device(path: Path) -> bool:
-        """目录名是 MAC，且下面至少有一个时间戳小时目录。"""
-        if not is_mac_name(path.name):
-            return False
-        try:
-            with os.scandir(path) as iterator:
-                for entry in iterator:
-                    if entry.is_dir() and parse_hour_dir(entry.name) is not None:
-                        return True
-        except OSError:
-            return False
-        return False
+        """目录浏览：快速位置 / 最近使用 / 当前目录的子文件夹，实现在 replay.browse。"""
+        self._send_json(200, browse.browse(self._query(query, "path")))
 
     # ------------------------------------------------------------ 静态资源
 
@@ -435,7 +301,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(404, {"error": "资源不存在"})
             return
 
-        file_path = (WEB_DIR / relative)
+        file_path = WEB_DIR / relative
         if not file_path.is_file():
             self._send_json(404, {"error": "资源不存在"})
             return

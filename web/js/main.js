@@ -12,6 +12,7 @@ import * as fmt from "./format.js";
 import { Player } from "./player.js";
 import { Timeline } from "./timeline.js";
 import { FolderBrowser } from "./folder-browser.js";
+import { CalendarView } from "./calendar.js";
 import { toast } from "./toast.js";
 
 const MAX_AUTO_SKIP = 2; // 连续自动跳过坏片段的次数上限，防止死循环
@@ -30,15 +31,12 @@ const state = {
   seq: 0,
   errorStreak: 0,
   cursorEpoch: null,
-  // 月历：expandedMonth 当前展开的月，selectedDay 点亮的日
-  expandedMonth: null,
-  selectedDay: null,
-  calendarFor: null,
 };
 
 let player = null;
 let timeline = null;
 let browser = null;
+let calendar = null;
 let clockTimer = null;
 let controlsTimer = null;
 
@@ -70,10 +68,6 @@ function cacheDom() {
 
 function hourKey(day, hour) {
   return `${day}${hour}`;
-}
-
-function padHour(hour) {
-  return String(hour).padStart(2, "0");
 }
 
 async function withBusy(fn, message) {
@@ -119,6 +113,15 @@ async function boot() {
   browser = new FolderBrowser({
     onPick: (path) => chooseRoot(path),
   });
+
+  calendar = new CalendarView({
+    listEl: dom.date_list,
+    countEl: dom.date_count,
+    onSelectDay: (day) => {
+      loadDay(day, {}).catch((error) => toast(error.message, "error"));
+    },
+  });
+  calendar.setEmptyText("先选择一个录像目录");
 
   bindUI();
 
@@ -202,6 +205,20 @@ function showEmptyState(show) {
 
 // ---------------------------------------------------------------- 数据加载
 
+/** 清空"某一天/某一小时"的视图状态和播放器，切设备、切根目录时共用。 */
+function resetDayView() {
+  state.days = [];
+  state.day = null;
+  state.clips = [];
+  state.hours = [];
+  state.hour = null;
+  player.pause();
+  player.setClips([]);
+  dom.video.removeAttribute("src");
+  dom.video.load();
+  calendar.setDays([]);
+}
+
 async function chooseRoot(path) {
   if (!path) return;
   const saved = await withBusy(() => api.saveConfig({ root: path }), "目录保存失败");
@@ -210,20 +227,22 @@ async function chooseRoot(path) {
   setRoot(saved.root);
   showEmptyState(false);
   state.device = null;
-  state.days = [];
-  state.day = null;
-  state.clips = [];
-  state.hours = [];
-  state.hour = null;
-  state.expandedMonth = null;
-  state.selectedDay = null;
-  state.calendarFor = null;
-  player.setClips([]);
-  player.pause();
-  dom.video.removeAttribute("src");
-  dom.video.load();
+  resetDayView();
 
   await loadDevices();
+}
+
+/** 没有上次选中的设备时，优先挑第一台有录像的，免得一打开就停在空摄像头上。 */
+async function pickDeviceWithRecordings() {
+  for (const item of state.devices) {
+    try {
+      const data = await api.getDays(state.root, item.mac);
+      if (data && (data.days || []).length) return item.mac;
+    } catch (error) {
+      // 单台设备读取失败不影响继续挑下一台
+    }
+  }
+  return state.devices[0].mac;
 }
 
 async function loadDevices() {
@@ -232,7 +251,6 @@ async function loadDevices() {
 
   state.devices = data.devices || [];
   renderDevicePill();
-  renderCalendarList();
 
   if (!state.devices.length) {
     showEmptyState(true);
@@ -241,7 +259,8 @@ async function loadDevices() {
   }
 
   const preferred = state.devices.find((item) => item.mac === state.device);
-  await selectDevice(preferred ? preferred.mac : state.devices[0].mac);
+  const mac = preferred ? preferred.mac : await pickDeviceWithRecordings();
+  await selectDevice(mac);
 }
 
 async function selectDevice(mac) {
@@ -249,20 +268,8 @@ async function selectDevice(mac) {
   const seq = ++state.seq;
 
   state.device = mac;
-  state.days = [];
-  state.day = null;
-  state.clips = [];
-  state.hours = [];
-  state.hour = null;
-  state.expandedMonth = null;
-  state.selectedDay = null;
-  state.calendarFor = null;
-  player.pause();
-  player.setClips([]);
-  dom.video.removeAttribute("src");
-  dom.video.load();
+  resetDayView();
   renderDevicePill();
-  renderCalendarList();
 
   let data = null;
   try {
@@ -275,7 +282,8 @@ async function selectDevice(mac) {
   if (seq !== state.seq) return;
 
   state.days = data.days || [];
-  renderCalendarList();
+  calendar.setEmptyText("这台摄像头还没有录像");
+  calendar.setDays(state.days);
 
   if (!state.days.length) {
     state.hour = null;
@@ -387,7 +395,7 @@ async function jumpToEpoch(epoch) {
   }
 
   const targetDay = fmt.dayKeyOf(epoch);
-  const targetHour = padHour(fmt.partsOf(epoch).hh);
+  const targetHour = fmt.pad2(fmt.partsOf(epoch).hh);
 
   if (targetDay !== state.day) {
     if (!state.days.some((item) => item.day === targetDay)) {
@@ -435,217 +443,6 @@ function renderDevicePill() {
   dom.device_select.value = state.device || state.devices[0].mac;
 }
 
-const CAL_WEEKDAYS = ["一", "二", "三", "四", "五", "六", "日"];
-
-const CAL_ICON =
-  '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 9h18M8 3v4M16 3v4"/></svg>';
-const CHEVRON_DOWN =
-  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
-const CHEVRON_ICON = (dir) =>
-  `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${dir === "left" ? "M15 5l-7 7 7 7" : "M9 5l7 7-7 7"}"/></svg>`;
-
-function monthKeyOf(day) {
-  return day.slice(0, 6);
-}
-
-function monthLabelOf(key) {
-  return `${key.slice(0, 4)} 年 ${Number(key.slice(4, 6))} 月`;
-}
-
-function daysInMonth(year, month) {
-  return new Date(Date.UTC(year, month, 0)).getUTCDate();
-}
-
-/** 周一为第一列的排布：返回 1 号前面要空几格。 */
-function leadingBlanks(year, month) {
-  const weekday = new Date(Date.UTC(year, month - 1, 1)).getUTCDay();
-  return (weekday + 6) % 7;
-}
-
-function groupDaysByMonth() {
-  const map = new Map();
-  for (const item of state.days) {
-    const key = monthKeyOf(item.day);
-    if (!map.has(key)) map.set(key, []);
-    map.get(key).push(item);
-  }
-  return [...map.entries()].map(([key, items]) => ({ key, items }));
-}
-
-/**
- * 左栏月历：按月份折叠，展开时是七列日历 + 当天下面的小时列表。
- * 只在切换日期时同步展开状态，用户手动折叠后不会被别处的刷新强行打开。
- */
-function renderCalendarList() {
-  dom.date_list.textContent = "";
-
-  if (!state.days.length) {
-    dom.date_count.textContent = "";
-    const empty = document.createElement("div");
-    empty.className = "device-empty";
-    empty.textContent = state.device ? "这台摄像头还没有录像" : "先选择录像目录";
-    dom.date_list.appendChild(empty);
-    return;
-  }
-
-  const totalHours = state.days.reduce((sum, item) => sum + item.hours.length, 0);
-  dom.date_count.textContent = `${totalHours} 小时`;
-
-  // 日期一变就展开它所在的月份，并把那一天选上
-  if (state.day && state.calendarFor !== state.day) {
-    state.calendarFor = state.day;
-    state.expandedMonth = monthKeyOf(state.day);
-    state.selectedDay = state.day;
-  }
-
-  const groups = groupDaysByMonth();
-  const monthKeys = groups.map((group) => group.key);
-  for (const group of groups) {
-    dom.date_list.appendChild(buildMonthGroup(group, monthKeys));
-  }
-}
-
-function buildMonthGroup(group, monthKeys) {
-  const monthHours = group.items.reduce((sum, item) => sum + item.hours.length, 0);
-  const expanded = state.expandedMonth === group.key;
-
-  const wrap = document.createElement("div");
-  wrap.className = "month-group" + (expanded ? "" : " collapsed");
-
-  const head = document.createElement("button");
-  head.type = "button";
-  head.className = "month-head";
-  head.title = expanded ? "折叠这个月" : "展开这个月";
-
-  const label = document.createElement("span");
-  label.className = "month-label";
-  const labelIcon = document.createElement("span");
-  labelIcon.className = "month-icon";
-  labelIcon.innerHTML = CAL_ICON;
-  const labelText = document.createElement("span");
-  labelText.textContent = monthLabelOf(group.key);
-  label.append(labelIcon.firstElementChild || labelIcon, labelText);
-
-  const meta = document.createElement("span");
-  meta.className = "month-meta";
-  const metaText = document.createElement("span");
-  metaText.textContent = `${monthHours} 小时`;
-  const chevron = document.createElement("span");
-  chevron.className = "month-chevron";
-  chevron.innerHTML = CHEVRON_DOWN;
-  meta.append(metaText, chevron.firstElementChild || chevron);
-
-  head.append(label, meta);
-  head.addEventListener("click", () => {
-    state.expandedMonth = expanded ? null : group.key;
-    renderCalendarList();
-  });
-
-  wrap.appendChild(head);
-  if (!expanded) return wrap;
-
-  const body = document.createElement("div");
-  body.className = "month-body";
-  body.append(buildMonthCalendar(group, monthKeys));
-  wrap.appendChild(body);
-  return wrap;
-}
-
-function buildMonthCalendar(group, monthKeys) {
-  const year = Number(group.key.slice(0, 4));
-  const month = Number(group.key.slice(4, 6));
-  const index = monthKeys.indexOf(group.key);
-  const olderMonth = monthKeys[index + 1];
-  const newerMonth = monthKeys[index - 1];
-
-  const cal = document.createElement("div");
-  cal.className = "month-cal";
-
-  const bar = document.createElement("div");
-  bar.className = "cal-bar";
-  const prev = makeMonthNav("left", olderMonth, olderMonth ? "上一个月" : "");
-  const title = document.createElement("strong");
-  title.textContent = `${year} 年 ${month} 月`;
-  const next = makeMonthNav("right", newerMonth, newerMonth ? "下一个月" : "");
-  bar.append(prev, title, next);
-
-  const weekdays = document.createElement("div");
-  weekdays.className = "cal-weekdays";
-  for (const name of CAL_WEEKDAYS) {
-    const span = document.createElement("span");
-    span.textContent = name;
-    weekdays.appendChild(span);
-  }
-
-  const grid = document.createElement("div");
-  grid.className = "cal-grid";
-
-  for (let i = 0; i < leadingBlanks(year, month); i += 1) {
-    const blank = document.createElement("span");
-    blank.className = "cal-day blank";
-    grid.appendChild(blank);
-  }
-
-  for (let dayNumber = 1; dayNumber <= daysInMonth(year, month); dayNumber += 1) {
-    const dayKey = `${group.key}${String(dayNumber).padStart(2, "0")}`;
-    const info = group.items.find((item) => item.day === dayKey);
-    const hourCount = info ? info.hours.length : 0;
-
-    const cell = document.createElement("button");
-    cell.type = "button";
-    cell.className = "cal-day";
-    if (hourCount) cell.classList.add("has");
-    if (dayKey === state.selectedDay) cell.classList.add("selected");
-    else if (dayKey === state.day) cell.classList.add("active");
-    cell.disabled = !hourCount;
-    cell.title = hourCount
-      ? `${fmt.formatDayLabel(dayKey)} ${fmt.formatWeekday(dayKey)} · ${hourCount} 小时有录像`
-      : `${fmt.formatDayLabel(dayKey)} 无录像`;
-
-    const number = document.createElement("span");
-    number.textContent = String(dayNumber);
-    cell.appendChild(number);
-
-    if (hourCount) {
-      const badge = document.createElement("small");
-      badge.textContent = String(hourCount);
-      cell.appendChild(badge);
-      cell.addEventListener("click", () => selectCalendarDay(dayKey, info));
-    }
-
-    grid.appendChild(cell);
-  }
-
-  cal.append(bar, weekdays, grid);
-  return cal;
-}
-
-function makeMonthNav(direction, targetMonth, title) {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "cal-nav";
-  button.disabled = !targetMonth;
-  if (title) button.title = title;
-  button.setAttribute("aria-label", title || "没有更多月份");
-  button.innerHTML = CHEVRON_ICON(direction);
-  if (targetMonth) {
-    button.addEventListener("click", () => {
-      state.expandedMonth = targetMonth;
-      state.selectedDay = null;
-      state.calendarFor = state.day;
-      renderCalendarList();
-    });
-  }
-  return button;
-}
-
-function selectCalendarDay(dayKey, info) {
-  if (!info || state.selectedDay === dayKey) return;
-  state.selectedDay = dayKey;
-  state.expandedMonth = monthKeyOf(dayKey);
-  state.calendarFor = dayKey;
-  loadDay(dayKey, {}).catch((error) => toast(error.message, "error"));
-}
 
 function renderDayChrome() {
   dom.day_label.textContent = fmt.formatDayLabel(state.day);
@@ -663,15 +460,15 @@ function renderDayChrome() {
   dom.btn_prev_day.disabled = index < 0 || index >= state.days.length - 1;
   dom.btn_next_day.disabled = index <= 0;
 
-  // 同步左栏高亮与展开状态
-  renderCalendarList();
+  // 同步左栏月历的高亮与展开状态
+  calendar.setActiveDay(state.day);
 }
 
 function renderHourStrip() {
   dom.hour_strip.textContent = "";
 
   for (let h = 0; h < 24; h += 1) {
-    const hour = padHour(h);
+    const hour = fmt.pad2(h);
     const info = state.hours.find((item) => item.hour === hour);
     const cell = document.createElement("button");
     cell.type = "button";
@@ -699,7 +496,7 @@ function renderHourStrip() {
 function renderHourStripActive() {
   const cells = dom.hour_strip.querySelectorAll(".hour-cell");
   cells.forEach((cell, index) => {
-    cell.classList.toggle("active", padHour(index) === state.hour);
+    cell.classList.toggle("active", fmt.pad2(index) === state.hour);
   });
 }
 
@@ -1024,7 +821,7 @@ async function refreshAll() {
   const days = await withBusy(() => api.getDays(state.root, state.device), "刷新失败");
   if (!days) return;
   state.days = days.days || [];
-  renderCalendarList();
+  calendar.setDays(state.days);
 
   if (!state.days.length) {
     toast("这台摄像头还没有录像", "info");
