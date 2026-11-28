@@ -108,7 +108,8 @@ svg.icon-vol path:first-child { fill: none; stroke: currentColor; }
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left;
 }
 
-.topbar-actions { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+.topbar-actions { margin-left: auto; display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+.topbar-actions > * { flex-shrink: 0; }
 
 /* 顶栏摄像头选择：和左边「录像目录」用不同颜色区分开——这台是绿的 */
 .device-pill {
@@ -152,6 +153,7 @@ svg.icon-vol path:first-child { fill: none; stroke: currentColor; }
 }
 .switch:hover { color: var(--text); }
 .switch input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.switch-label { white-space: nowrap; }
 .switch-track {
   position: relative; width: 34px; height: 20px;
   border-radius: 999px;
