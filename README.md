@@ -96,9 +96,29 @@ python server.py --no-browser                     # 不自动开浏览器
 |---|---|
 | `--root` | 录像根目录，覆盖配置文件里的值 |
 | `--port` | 默认 `8765`，被占用会自动往后找空闲端口 |
+| `--host` | 监听地址，默认 `127.0.0.1` 仅本机；给手机看就传 `0.0.0.0` |
 | `--no-browser` | 启动后不自动开浏览器 |
 
 服务只绑 `127.0.0.1`，局域网其它机器访问不到。
+
+### 局域网访问（手机 / 平板）
+
+想在沙发/床上用手机看，把监听地址放开：
+
+```bash
+python server.py --host 0.0.0.0
+```
+
+启动时会多打印一行「局域网：http://192.168.x.x:8765/」，手机连同一个 WiFi 打开这个地址即可。
+Windows 防火墙第一次可能要放行一次（专用网络、TCP 8765）；也可以手动加规则：
+
+```powershell
+New-NetFirewallRule -DisplayName "MiCamReplay 8765" -Direction Inbound -Action Allow `
+  -Protocol TCP -LocalPort 8765 -Profile Private
+```
+
+⚠️ 这个模式**没有登录/口令**，同网段任何人知道地址就能看你的录像、拉走 mp4。只适合家里内网用，
+不要把端口映射到公网，也不要在公共 WiFi 下开。
 
 ## 配置
 

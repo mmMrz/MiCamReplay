@@ -330,6 +330,51 @@ def find_free_port(host: str, start: int, attempts: int = 30) -> int:
     raise RuntimeError(f"端口 {start}~{start + attempts - 1} 均被占用")
 
 
+def _is_lan_ip(ip: str) -> bool:
+    """是否是常见家庭/办公局域网的私有地址（10/8、172.16~31、192.168/16）。"""
+    parts = ip.split(".")
+    if len(parts) != 4 or not all(part.isdigit() for part in parts):
+        return False
+    first, second = int(parts[0]), int(parts[1])
+    return (
+        first == 10
+        or (first == 192 and second == 168)
+        or (first == 172 and 16 <= second <= 31)
+    )
+
+
+def lan_address() -> str:
+    """取本机局域网 IPv4，用于打印"手机/平板该访问哪个地址"。
+
+    只认私有网段，这样能自动跳过代理/VPN 的虚拟网卡（常见 198.18/198.19 网段）。
+    """
+    candidates: list[str] = []
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            candidates.append(info[4][0])
+    except OSError:
+        pass
+
+    candidates = [ip for ip in candidates if _is_lan_ip(ip)]
+    # 家里路由器多半是 192.168 段，优先报它
+    candidates.sort(key=lambda ip: (0 if ip.startswith("192.168.") else 1, ip))
+    if candidates:
+        return candidates[0]
+
+    # 主机名解析不到时，退回"让系统选出口网卡"的办法
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.connect(("223.5.5.5", 80))
+            address = sock.getsockname()[0]
+            return address if _is_lan_ip(address) else ""
+    except OSError:
+        return ""
+
+
+def is_loopback(host: str) -> bool:
+    return host in ("localhost",) or host.startswith("127.") or host.startswith("::1")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="米家回看本地服务")
     parser.add_argument("--root", default="", help="录像根目录 xiaomi_camera_videos")
@@ -347,10 +392,16 @@ def main() -> None:
 
     port = find_free_port(args.host, args.port)
     server = ReplayServer((args.host, port), Handler)
-    url = f"http://{args.host}:{port}/"
+    bind_host = "127.0.0.1" if is_loopback(args.host) else args.host
+    url = f"http://{bind_host}:{port}/"
 
     print("米家回看已启动")
     print(f"  地址：{url}")
+    if not is_loopback(args.host):
+        lan = lan_address()
+        if lan:
+            print(f"  局域网：http://{lan}:{port}/  （同一 WiFi/网段的手机、平板用这个）")
+        print("  注意：已对局域网开放，服务本身没有鉴权，别把这个地址暴露到公网")
     print(f"  网页目录：{WEB_DIR}")
     print("  关闭窗口或按 Ctrl+C 结束服务")
 
